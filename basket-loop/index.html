@@ -157,7 +157,12 @@ const ease = {
 };
 
 // ------------------------------------------------------------------ renderer, scene, light
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: FILM, powerPreference: 'high-performance' });
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: FILM, powerPreference: 'high-performance' }); }
+catch (e) {
+  $('loading').innerHTML = '<div style="font-size:20px;max-width:300px;text-align:center;line-height:1.4">This game needs 3D graphics (WebGL).<br>Please open the link in Safari or Chrome on a phone.</div>';
+  throw e;
+}
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;
@@ -511,6 +516,7 @@ function stepTweens(dt) {
 const SFX = {};
 let actx = null, combo = 0, lastClear = -9;
 async function initAudio() {
+  if (actx && actx.state === 'suspended') actx.resume();
   if (actx || MUTED) return;
   try {
     actx = new (window.AudioContext || window.webkitAudioContext)();
@@ -907,7 +913,9 @@ function reveal(v) {
 let lastHud = '';
 function updateHud(force) {
   if (!g) return;
-  const n = g.beltCount(), cap = g.cap;
+  // a basket that is full but still on screen (its goods still landing) keeps its place on the counter until it leaves
+  let ghost = 0; for (const v of baskets.values()) if (v.b && v.b.done && v.state !== 'exit') ghost++;
+  const cap = g.cap, n = Math.min(cap, g.beltCount() + ghost);
   const s = `${n}/${cap}|${g.fillsLeft()}|${g.canFill()}|${JSON.stringify(g.uses)}|${g.over}`;
   if (s !== lastHud || force) {
     lastHud = s;
@@ -978,6 +986,8 @@ function trySend(l) {
   }
   g.send(l);
 }
+// iPhone Safari unlocks sound only on a finger-up (touchend / click), so start it there too
+for (const evName of ['pointerup', 'touchend', 'click']) window.addEventListener(evName, () => initAudio(), { passive: true });
 canvas.addEventListener('pointerdown', ev => {
   initAudio();
   if (BOT) return;
@@ -1079,7 +1089,9 @@ function tick(dt, noRender) {
   if (!noRender) renderer.render(scene, camera);
 }
 const results = [];
-window.__bl = { tick, results, send: l => trySend(l), fill: () => g.fill(), game: () => g, state: () => ({ level: levelNo, over: g && g.over, t: g && g.t, belt: g && g.beltCount(), cap: g && g.cap }), load: loadLevel };
+window.__bl = { tick, results, send: l => trySend(l), fill: () => g.fill(), game: () => g, hint: () => carefulMove(g),
+  audio: () => actx ? actx.state : 'none', counter: () => $('counter').textContent,
+  laneScreen: l => laneViews[l] && laneViews[l][0] ? toScreen(laneViews[l][0].g.position.clone().setY(0.4)) : null, state: () => ({ level: levelNo, over: g && g.over, t: g && g.t, belt: g && g.beltCount(), cap: g && g.cap }), load: loadLevel };
 function resize() { if (g) fitCamera(); }
 window.addEventListener('resize', resize);
 const startLevel = +Q.get('level') || +localStorage.getItem('bl.level') || 1;
